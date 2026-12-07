@@ -137,6 +137,50 @@ jobs:
         with:
           name: openperiph-Arch
           path: packaging/arch/openperiph-*.pkg.tar.zst
+  debian:
+    needs: version
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install build tools & dependencies
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            curl \
+            git \
+            pkg-config \
+            libxkbcommon-dev \
+            libgl-dev \
+            libwayland-dev \
+            libx11-dev \
+            hicolor-icon-theme
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build (Debian 13)
+        run: cargo build --release --locked
+
+      - name: Package (Debian 13)
+        run: |
+          name="openperiph-v${{ needs.version.outputs.version }}-debian13-x64"
+          mkdir -p dist "$name"
+          cp target/release/openperiph README.md CHANGELOG.md "$name/"
+          tar czf "dist/$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openperiph-Debian13
+          path: dist/*
 
   release:
     needs: [version, build, arch]
