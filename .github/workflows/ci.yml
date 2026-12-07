@@ -161,9 +161,14 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Install Rust
+        shell: bash
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          set -euxo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o rustup-init.sh
+          sh rustup-init.sh -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustc" --version
+          "$HOME/.cargo/bin/cargo" --version
 
       - uses: Swatinem/rust-cache@v2
 
