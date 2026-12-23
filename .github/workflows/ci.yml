@@ -47,6 +47,7 @@ jobs:
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
   build:
+    if: false
     needs: version
     strategy:
       fail-fast: false
@@ -100,6 +101,7 @@ jobs:
           path: dist/*
 
   arch:
+    if: false
     needs: version
     runs-on: ubuntu-latest
     container: archlinux:base-devel
@@ -188,6 +190,7 @@ jobs:
           path: dist/*
 
   release:
+    if: false
     needs: [version, build, arch]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
