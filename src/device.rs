@@ -273,6 +273,18 @@ pub trait Driver: Send + Sync {
     fn any_colour_note(&self) -> &'static str {
         "The whole keyboard in one colour. It's kept in colour group M5 on the keyboard (Fn+5 switches back to it); groups M1–M4 aren't changed."
     }
+    /// True when lighting changes should be sent while they are being made.
+    fn live_lighting(&self) -> bool {
+        false
+    }
+    /// The profile slot an effect loads, if it is one; picking it also makes it the save target.
+    fn profile_of(&self, _effect: usize) -> Option<u8> {
+        None
+    }
+    /// One live update; `save` once the person has let go of the control.
+    fn apply_live(&self, _lighting: &LightingState, _save: bool) -> Result<(), String> {
+        Ok(())
+    }
     /// Read the lighting settings stored on the device.
     fn read_lighting(&self) -> Result<LightingState, String> {
         Err("This device has no lighting settings.".into())

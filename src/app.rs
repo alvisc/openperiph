@@ -86,6 +86,8 @@ enum Msg {
     MouseRead(usize, Result<(MouseState, MouseStatus), String>, bool),
     Progress(String),
     Applied(usize, Result<(bool, bool, bool), String>),
+    /// A live lighting update went out; `true` when it was also saved on the keyboard.
+    Live(usize, bool, Result<(), String>),
 }
 
 struct DeviceEntry {
@@ -107,6 +109,10 @@ struct DeviceEntry {
     /// (Windows sometimes leaves a device out of one listing).
     missed: u8,
     qmk: Option<qmk_ui::QmkState>,
+    /// Live lighting: a change waits to be sent / to be saved / a send is running.
+    live_send: bool,
+    live_save: bool,
+    live_busy: bool,
 }
 
 impl DeviceEntry {
@@ -130,6 +136,9 @@ impl DeviceEntry {
             receiver_only: false,
             missed: 0,
             qmk,
+            live_send: false,
+            live_save: false,
+            live_busy: false,
         }
     }
 
@@ -424,6 +433,20 @@ impl OpenPeriphApp {
                     Ok(()) => self.set_status("Access granted. Unplug the device and plug it back in.".into(), true),
                     Err(e) => self.set_status(e, false),
                 },
+                Msg::Live(i, saved, r) => {
+                    let d = &mut self.devices[i];
+                    d.live_busy = false;
+                    match r {
+                        Ok(()) => {
+                            // only an unsaved colour is left to apply
+                            let colour = d.driver.effects().get(d.lighting.effect).is_some_and(|e| e.any_colour);
+                            if (saved || !colour) && !d.live_send && !d.live_save {
+                                d.lighting_dirty = false;
+                            }
+                        }
+                        Err(e) => self.set_status(e, false),
+                    }
+                }
                 Msg::Applied(i, r) => {
                     self.busy = false;
                     match r {
@@ -1040,6 +1063,8 @@ impl OpenPeriphApp {
         let driver = d.driver.clone();
         let effects = driver.effects();
         let mut changed = false;
+        // an effect button was clicked (that alone never saves over a profile)
+        let mut picked = false;
 
         ui.columns(2, |cols| {
             let ui = &mut cols[0];
@@ -1056,6 +1081,10 @@ impl OpenPeriphApp {
                         let btn = chip(e.name, sel).min_size(Vec2::new(w, 30.0));
                         if ui.add(btn).clicked() && !sel {
                             d.lighting.effect = idx;
+                            if let Some(slot) = driver.profile_of(idx) {
+                                d.lighting.group = slot;
+                            }
+                            picked = true;
                             changed = true;
                         }
                     }
@@ -1096,12 +1125,10 @@ impl OpenPeriphApp {
                 ui.label(theme::small(driver.any_colour_note()));
                 if driver.save_slots() > 0 {
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Also save to profile").color(TEXT_DIM));
+                    ui.label(RichText::new("Save to profile").color(TEXT_DIM));
                     ui.horizontal_wrapped(|ui| {
-                        // group 0: don't save; 1..: profile 0..
-                        for g in 0..=driver.save_slots() {
-                            let text = if g == 0 { "No".to_string() } else { (g - 1).to_string() };
-                            if segment(ui, &text, d.lighting.group == g) && d.lighting.group != g {
+                        for g in 0..driver.save_slots() {
+                            if segment(ui, &g.to_string(), d.lighting.group == g) && d.lighting.group != g {
                                 d.lighting.group = g;
                                 changed = true;
                             }
@@ -1173,8 +1200,38 @@ impl OpenPeriphApp {
             }
         });
         if changed {
-            self.devices[self.selected].lighting_dirty = true;
+            let d = &mut self.devices[self.selected];
+            d.lighting_dirty = true;
+            if driver.live_lighting() {
+                d.live_send = true;
+                d.live_save = !picked;
+                ui.ctx().request_repaint();
+            }
             self.save();
+        }
+    }
+
+    /// Sends lighting changes while they are being made, one send at a time (steps in between
+    /// are skipped), and saves once the mouse button is up.
+    fn send_live(&mut self, ctx: &egui::Context) {
+        if self.busy {
+            return;
+        }
+        let held = ctx.input(|i| i.pointer.any_down());
+        for (i, d) in self.devices.iter_mut().enumerate() {
+            if d.live_busy || d.connected != Some(true) || !(d.live_send || (d.live_save && !held)) {
+                continue;
+            }
+            let save = d.live_save && !held;
+            d.live_send = false;
+            d.live_save &= !save;
+            d.live_busy = true;
+            let (driver, lighting, tx, ctx) = (d.driver.clone(), d.lighting.clone(), self.tx.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let r = driver.apply_live(&lighting, save);
+                let _ = tx.send(Msg::Live(i, save, r));
+                ctx.request_repaint();
+            });
         }
     }
 }
@@ -1411,6 +1468,7 @@ impl eframe::App for OpenPeriphApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        self.send_live(&ctx);
 
         theme::paint_background(&ctx, &ui.painter().clone(), ctx.content_rect());
         egui::Panel::top("top").exact_size(46.0).resizable(false).frame(Frame::NONE).show(ui, |ui| self.top_bar(ui));

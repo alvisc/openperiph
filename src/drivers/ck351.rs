@@ -46,7 +46,7 @@ impl Ck351 {
     }
 
     fn find(&self) -> Option<hid::Collection> {
-        hid::collections(ID.0, ID.1).into_iter().find(|c| c.usage_page == 0xFF60 && c.usage == 0x61)
+        hid::collections(ID.0, ID.1).into_iter().find(|c| c.usage_page == 0xFF51 && c.usage == 0x01)
     }
 }
 
@@ -118,24 +118,41 @@ impl Driver for Ck351 {
     }
 
     fn any_colour_note(&self) -> &'static str {
-        "The whole keyboard in one colour. Without a profile it lasts until you change it or unplug the keyboard."
+        "The whole keyboard in one colour. It changes as you move the controls and is saved to the chosen profile when you let go of the mouse."
     }
 
-    /// `lighting.group` is the profile to save a colour to: 0 = don't save, 1..=8 = profile 0..7.
+    fn live_lighting(&self) -> bool {
+        true
+    }
+
+    fn profile_of(&self, effect: usize) -> Option<u8> {
+        (FIRST_PROFILE..EFFECTS.len()).contains(&effect).then(|| (effect - FIRST_PROFILE) as u8)
+    }
+
+    fn apply_live(&self, lighting: &LightingState, save: bool) -> Result<(), String> {
+        self.send(lighting, save)
+    }
+
     fn apply(&self, _keys: Option<&KeySettings>, lighting: Option<&LightingState>, progress: Progress) -> Result<(), String> {
         let Some(l) = lighting else {
             return Ok(());
         };
+        progress("Sending the lighting…");
+        self.send(l, true)
+    }
+}
+
+impl Ck351 {
+    /// `lighting.group` is the profile (0..7) a colour is saved to when `save` is set.
+    fn send(&self, l: &LightingState, save: bool) -> Result<(), String> {
         let c = self.find().ok_or("The keyboard isn't connected.")?;
         let h = hid::open_io(&c.path)?;
-        progress("Sending the lighting…");
         match l.effect {
             0 => {
                 let [r, g, b] = scaled(l.any);
                 command(&h, &[SET_ALL, r, g, b])?;
-                if (1..=PROFILES).contains(&l.group) {
-                    progress("Saving the profile…");
-                    command(&h, &[SAVE, l.group - 1])?;
+                if save {
+                    command(&h, &[SAVE, l.group.min(PROFILES - 1)])?;
                 }
                 Ok(())
             }
