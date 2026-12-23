@@ -73,6 +73,25 @@ pub struct Prefs {
     /// "plain" (or empty), "smoke" or "picture".
     #[serde(default)]
     pub background: String,
+    /// QMK keyboards the app must leave alone: "vvvv:pppp" (USB ids) -> name.
+    #[serde(default)]
+    pub ignored: std::collections::BTreeMap<String, String>,
+}
+
+impl Prefs {
+    pub fn ignore_key(vendor_id: u16, product_id: u16) -> String {
+        format!("{vendor_id:04x}:{product_id:04x}")
+    }
+
+    pub fn ignores(&self, vendor_id: u16, product_id: u16) -> bool {
+        self.ignored.contains_key(&Self::ignore_key(vendor_id, product_id))
+    }
+
+    /// The ignored keyboards as (vendor id, product id, name).
+    pub fn ignored_keyboards(&self) -> Vec<(u16, u16, String)> {
+        let hex = |s: &str| u16::from_str_radix(s, 16).ok();
+        self.ignored.iter().filter_map(|(k, name)| k.split_once(':').and_then(|(v, p)| Some((hex(v)?, hex(p)?, name.clone())))).collect()
+    }
 }
 
 pub fn prefs() -> Prefs {

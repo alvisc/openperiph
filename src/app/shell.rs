@@ -529,8 +529,9 @@ impl OpenPeriphApp {
                 ui.label(dim("Only the ones that are plugged in appear in the top bar."));
                 ui.add_space(8.0);
                 let ctx = ui.ctx().clone();
-                egui::Grid::new("supported").num_columns(5).spacing([20.0, 6.0]).min_row_height(46.0).show(ui, |ui| {
-                    for h in ["", "Device", "Type", "USB id", "Status"] {
+                let mut switch = None;
+                egui::Grid::new("supported").num_columns(6).spacing([20.0, 6.0]).min_row_height(46.0).show(ui, |ui| {
+                    for h in ["", "Device", "Type", "USB id", "Status", "Use"] {
                         ui.label(small(h));
                     }
                     ui.end_row();
@@ -548,12 +549,22 @@ impl OpenPeriphApp {
                         }));
                         ui.label(dim(format!("{:04X}:{:04X}", info.vendor_id, info.product_id)));
                         let (t, c) = match d.connected {
+                            _ if self.ignored(i) => ("Switched off", TEXT_MUT),
                             Some(true) => ("Connected", GOOD),
                             Some(false) if d.receiver_only => ("Receiver only: mouse off or asleep", WARN),
                             Some(false) => ("Not plugged in", TEXT_MUT),
                             None => ("Looking…", TEXT_MUT),
                         };
                         ui.label(RichText::new(t).color(c));
+                        // QMK keyboards only; not while their firmware is being updated
+                        if d.driver.as_qmk().is_some() && !demo {
+                            let updating = d.qmk.as_ref().is_some_and(|q| q.flashing() || q.awaiting_replug());
+                            let mut on = !self.ignored(i);
+                            let hint = "Untick to stop OpenPeriph talking to this keyboard.";
+                            if ui.add_enabled(!updating, egui::Checkbox::without_text(&mut on)).on_hover_text(hint).changed() {
+                                switch = Some((i, !on));
+                            }
+                        }
                         ui.end_row();
                     }
                     let (art, _) = ui.allocate_exact_size(Vec2::new(84.0, 44.0), Sense::hover());
@@ -564,6 +575,9 @@ impl OpenPeriphApp {
                     ui.label(RichText::new("Found when plugged in").color(TEXT_MUT));
                     ui.end_row();
                 });
+                if let Some((i, off)) = switch {
+                    self.set_ignored(i, off);
+                }
                 ui.add_space(6.0);
                 ui.label(small(
                     "Other QMK keyboards need their VIA definition for the keymap (import it on the keyboard's Device page); lighting and macros work without it.",

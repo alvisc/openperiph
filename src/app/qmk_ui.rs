@@ -108,6 +108,12 @@ pub enum FwMsg {
 }
 
 impl QmkState {
+    /// Ends the worker (dropping its job channel), which closes the keyboard.
+    pub(super) fn disconnect(&mut self) {
+        self.jobs = None;
+        self.loading = false;
+    }
+
     pub fn fw_progress(&self) -> Option<(String, f32)> {
         self.fw_busy.clone()
     }

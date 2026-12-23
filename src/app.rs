@@ -180,6 +180,22 @@ impl OpenPeriphApp {
         theme::install(&cc.egui_ctx);
         let (tx, rx) = channel();
         let mut devices: Vec<DeviceEntry> = drivers::all().into_iter().map(DeviceEntry::new).collect();
+        // Switched-off keyboards are never searched for, so list them from the saved choice
+        // (otherwise there would be nothing to switch back on).
+        let prefs = store::prefs();
+        let defs = qmk::definition::all_definitions();
+        for (vid, pid, name) in prefs.ignored_keyboards() {
+            if !devices.iter().any(|d| d.driver.as_qmk().is_some() && (d.driver.info().vendor_id, d.driver.info().product_id) == (vid, pid)) {
+                let def = defs.iter().find(|d| (d.vendor_id, d.product_id) == (vid, pid)).cloned();
+                let maker = qmk::firmware::firmware_name(vid, pid).to_string();
+                devices.push(DeviceEntry::new(Arc::new(drivers::qmk::QmkDriver::new(vid, pid, String::new(), name, maker, def))));
+            }
+        }
+        for d in &mut devices {
+            if d.qmk.is_some() && prefs.ignores(d.driver.info().vendor_id, d.driver.info().product_id) {
+                d.connected = Some(false);
+            }
+        }
         if demo {
             devices.push(DeviceEntry::new(qmk_ui::demo_driver()));
         }
@@ -227,7 +243,7 @@ impl OpenPeriphApp {
             app_update: None,
             install_kind: selfupdate::install_kind(),
             view,
-            prefs: store::prefs(),
+            prefs,
             pictures: shell::Pictures::default(),
             force_connected,
             app_popup: false,
@@ -280,6 +296,10 @@ impl OpenPeriphApp {
             match msg {
                 Msg::Detected(i, presence, access) => {
                     self.detecting = false;
+                    // an answer that was still on its way when the keyboard was switched off
+                    if self.ignored(i) {
+                        continue;
+                    }
                     let d = &mut self.devices[i];
                     let was = d.connected;
                     let mut c = presence == Presence::Connected || (self.screenshot.is_some() && self.force_connected == Some(i));
@@ -430,6 +450,9 @@ impl OpenPeriphApp {
             self.detecting = true;
             self.last_detect = Some(Instant::now());
             for (i, d) in self.devices.iter().enumerate() {
+                if self.ignored(i) {
+                    continue;
+                }
                 let driver = d.driver.clone();
                 let tx = self.tx.clone();
                 let ctx = ctx.clone();
@@ -455,13 +478,50 @@ impl OpenPeriphApp {
                 self.discovering = true;
                 let tx = self.tx.clone();
                 let ctx = ctx.clone();
+                let skip: Vec<(u16, u16)> = self.prefs.ignored_keyboards().into_iter().map(|(v, p, _)| (v, p)).collect();
                 std::thread::spawn(move || {
-                    let _ = tx.send(Msg::Discovered(qmk::scan()));
+                    let _ = tx.send(Msg::Discovered(qmk::scan(&skip)));
                     ctx.request_repaint();
                 });
             }
         }
         ctx.request_repaint_after(DETECT_EVERY);
+    }
+
+    /// A QMK keyboard the person told the app to leave alone.
+    fn ignored(&self, i: usize) -> bool {
+        let d = &self.devices[i];
+        let info = d.driver.info();
+        d.driver.as_qmk().is_some_and(|q| !q.demo) && self.prefs.ignores(info.vendor_id, info.product_id)
+    }
+
+    /// Switches talking to a QMK keyboard off or back on, and remembers the choice.
+    fn set_ignored(&mut self, i: usize, off: bool) {
+        let info = self.devices[i].driver.info().clone();
+        let key = store::Prefs::ignore_key(info.vendor_id, info.product_id);
+        if off {
+            self.prefs.ignored.insert(key, info.name.clone());
+        } else {
+            self.prefs.ignored.remove(&key);
+        }
+        // every entry with these USB ids (two of the same keyboard share the choice)
+        for d in &mut self.devices {
+            if (d.driver.info().vendor_id, d.driver.info().product_id) != (info.vendor_id, info.product_id) {
+                continue;
+            }
+            if let Some(q) = d.qmk.as_mut() {
+                // dropping the job channel ends the worker, which closes the keyboard
+                q.disconnect();
+                d.connected = if off { Some(false) } else { None };
+                d.needs_access = false;
+                d.missed = 0;
+            }
+        }
+        self.last_detect = None;
+        match store::save_prefs(&self.prefs) {
+            Ok(()) => self.set_status(format!("{} switched {}.", info.name, if off { "off" } else { "on" }), true),
+            Err(e) => self.set_status(format!("Couldn't save the choice: {e}"), false),
+        }
     }
 
     fn set_status(&mut self, s: String, ok: bool) {
