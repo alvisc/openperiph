@@ -329,7 +329,8 @@ fn draw(ui: &mut Ui, def: &Definition, codes: &[u16]) {
                 p.text(r.center(), Align2::CENTER_CENTER, main, FontId::proportional(size), Color32::WHITE);
             }
         }
-        ui.interact(r, ui.scope_id().with(("keymap", n)), Sense::hover()).on_hover_text(format!("{}  ·  matrix {},{}", keycodes::name(code), k.row, k.col));
+            ui.interact(r, ui.scope_id().with(("keymap", n)), Sense::hover()).on_hover_text(format!("{}  ·  matrix {},{}", keycodes::describe(code, &def.custom_keycodes), k.row, k.col));
+
     }
     ui.add_space(6.0);
     ui.label(theme::small("Read only. Change the keymap in the firmware."));

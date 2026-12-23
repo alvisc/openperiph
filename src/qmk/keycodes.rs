@@ -107,6 +107,16 @@ pub fn all() -> &'static [Kc] {
     KEYCODES
 }
 
+fn custom_entry(code: u16, custom: &[CustomKeycode]) -> Option<&CustomKeycode> {
+    if (QK_KB..QK_USER).contains(&code) {
+        custom.get((code - QK_KB) as usize)
+    } else if (QK_USER..=0x7FFF).contains(&code) {
+        custom.get((code - QK_USER) as usize)
+    } else {
+        None
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Modifiers
 
@@ -453,11 +463,10 @@ fn words_from_name(n: &str) -> String {
 }
 
 /// Short text for one plain keycode.
+/// Short text for one plain keycode.
 fn single_label(code: u16, custom: &[CustomKeycode]) -> String {
-    if (QK_KB..QK_KB + 64).contains(&code) {
-        if let Some(c) = custom.get((code - QK_KB) as usize) {
-            return if !c.short.is_empty() { c.short.clone() } else { c.name.clone() };
-        }
+    if let Some(c) = custom_entry(code, custom) {
+        return if !c.short.is_empty() { c.short.clone() } else { c.name.clone() };
     }
     if let Some(k) = lookup(code) {
         // basic QMK keycodes are USB usages
@@ -525,10 +534,8 @@ pub fn describe(code: u16, custom: &[CustomKeycode]) -> String {
         0x52E0..=0x52FF => format!("Make layer {} the base layer, saved", code & 0x1F),
         0x7700..=0x777F => format!("Macro {}", code - QK_MACRO),
         _ => {
-            if (QK_KB..QK_KB + 64).contains(&code) {
-                if let Some(c) = custom.get((code - QK_KB) as usize) {
-                    return if c.title.is_empty() { c.name.clone() } else { c.title.clone() };
-                }
+            if let Some(c) = custom_entry(code, custom) {
+                return if c.title.is_empty() { c.name.clone() } else { c.title.clone() };
             }
             let (a, _) = cap(code, custom);
             if a.is_empty() {
