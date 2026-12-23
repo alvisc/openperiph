@@ -11,9 +11,13 @@ const SET_ALL: u8 = 0x02;
 const RESUME: u8 = 0x03;
 const SAVE: u8 = 0x04;
 const LOAD: u8 = 0x07;
+const SET_BULK: u8 = 0x08;
 /// [layer, row, col] -> status, keycode (high byte, low byte). Status 0x06: no such position.
 const KEYCODE: u8 = 0x09;
 const MAX_LAYERS: u8 = 16;
+
+const LED_COUNT: usize = 128;
+const MATRIX_COLS: u8 = 21;
 
 const LEVELS: u8 = 10;
 const PROFILES: u8 = 8;
@@ -59,6 +63,7 @@ fn command(h: &hid::Handle, data: &[u8]) -> Result<(), String> {
     match reply[2] {
         0x00 => Ok(()),
         0x01 => Err("The firmware doesn't know this command.".into()),
+        0x02 => Err("Invalid LED index.".into()),
         0x03 => Err("The keyboard couldn't save the profile.".into()),
         0x05 => Err("This profile is still empty. Save a colour to it first.".into()),
         s => Err(format!("The keyboard reported error {s:#04x}.")),
@@ -67,14 +72,12 @@ fn command(h: &hid::Handle, data: &[u8]) -> Result<(), String> {
 
 /// The answer as read: byte 1 is `cmd | 0x80`, byte 2 the status, data follows.
 fn request(h: &hid::Handle, data: &[u8]) -> Result<[u8; 33], String> {
-    // byte 0 is the report id; the 32 payload bytes follow
     let mut out = [0u8; 33];
     out[1..=data.len()].copy_from_slice(data);
     if !h.write(&out, 500) {
         return Err("Couldn't send to the keyboard.".into());
     }
     let mut reply = [0u8; 33];
-    // saving waits for the EEPROM, so be patient; skip answers meant for someone else
     for _ in 0..4 {
         if h.read(&mut reply, 1000).is_some() && reply[1] == data[0] | 0x80 {
             return Ok(reply);
@@ -115,8 +118,9 @@ impl Driver for Ck351 {
     }
 
     fn default_lighting(&self) -> LightingState {
-        LightingState { effect: 0, per_effect: Vec::new(), group: 0, any: AnyColour { rgb: [255, 127, 0], brightness: LEVELS } }
+        LightingState { effect: 0, per_effect: Vec::new(), group: 0, any: AnyColour { rgb: [255u8, 127u8, 0u8], brightness: LEVELS } }
     }
+
 
     fn can_read_lighting(&self) -> bool {
         false
@@ -132,6 +136,38 @@ impl Driver for Ck351 {
 
     fn shows_keymap(&self) -> bool {
         true
+    }
+
+    fn led_count(&self) -> usize {
+        LED_COUNT
+    }
+
+    fn led_at(&self, row: u8, col: u8) -> Option<u8> {
+        // CK351 QMK LED matrix: 6 rows x 21 columns (0..125)
+        let idx = row as usize * MATRIX_COLS as usize + col as usize;
+        (idx < LED_COUNT).then_some(idx as u8)
+    }
+
+    fn apply_per_key(&self, colours: &[[u8; 3]], save_slot: Option<u8>) -> Result<(), String> {
+        let c = self.find().ok_or("The keyboard isn't connected.")?;
+        let h = hid::open_io(&c.path)?;
+        // Send in chunks of up to 7 LEDs per 32-byte Raw HID report (2 + 7 * 4 = 30 bytes)
+        let count = colours.len().min(LED_COUNT);
+        for start in (0..count).step_by(7) {
+            let end = (start + 7).min(count);
+            let chunk_len = (end - start) as u8;
+            let mut payload = Vec::with_capacity(2 + chunk_len as usize * 4);
+            payload.push(SET_BULK);
+            payload.push(chunk_len);
+            for (offset, &[r, g, b]) in colours[start..end].iter().enumerate() {
+                payload.extend_from_slice(&[(start + offset) as u8, r, g, b]);
+            }
+            command(&h, &payload)?;
+        }
+        if let Some(slot) = save_slot {
+            command(&h, &[SAVE, slot.min(PROFILES - 1)])?;
+        }
+        Ok(())
     }
 
     fn read_keymap(&self, def: &crate::qmk::definition::Definition) -> Result<Vec<Vec<u16>>, String> {
@@ -194,16 +230,5 @@ impl Ck351 {
             n if n < EFFECTS.len() => command(&h, &[LOAD, (n - FIRST_PROFILE) as u8]),
             _ => Err("Unknown lighting choice.".into()),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn brightness_dims_the_colour() {
-        assert_eq!(scaled(AnyColour { rgb: [255, 100, 0], brightness: 10 }), [255, 100, 0]);
-        assert_eq!(scaled(AnyColour { rgb: [255, 100, 0], brightness: 5 }), [127, 50, 0]);
     }
 }

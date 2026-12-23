@@ -275,6 +275,7 @@ impl OpenPeriphApp {
                     (true, tab) => self.qmk_page(ui, tab),
                     (_, Tab::Keys) => self.keys_page(ui),
                     (_, Tab::Lighting) => self.lighting_page(ui),
+                    (_, Tab::PerKey) => self.per_key_page(ui),
                     (_, Tab::Mouse) => self.mouse_page(ui),
                     (_, Tab::Settings) => self.device_settings_page(ui),
                     _ => {}
@@ -284,6 +285,7 @@ impl OpenPeriphApp {
         });
     }
 
+    /// The pages a device has, with their names.
     /// The pages a device has, with their names.
     pub(super) fn nav_items(&self) -> Vec<(Tab, &'static str)> {
         let caps = self.devices[self.selected].driver.capabilities();
@@ -300,6 +302,9 @@ impl OpenPeriphApp {
         }
         if caps.lighting {
             v.push((Tab::Lighting, "Lighting"));
+        }
+        if self.devices[self.selected].driver.led_count() > 0 {
+            v.push((Tab::PerKey, "Per-Key RGB"));
         }
         if caps.mouse {
             v.push((Tab::Mouse, "Performance"));
@@ -333,7 +338,7 @@ impl OpenPeriphApp {
         for (t, name) in self.nav_items() {
             let ic = match t {
                 Tab::Keys => Icon::Keymap,
-                Tab::Lighting => Icon::Lighting,
+                Tab::Lighting | Tab::PerKey => Icon::Lighting,
                 Tab::Macros => Icon::Macros,
                 Tab::Mouse => Icon::Gauge,
                 Tab::Settings => Icon::Device,

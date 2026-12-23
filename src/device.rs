@@ -293,6 +293,18 @@ pub trait Driver: Send + Sync {
     fn read_keymap(&self, _def: &crate::qmk::definition::Definition) -> Result<Vec<Vec<u16>>, String> {
         Err("This device can't report its keymap.".into())
     }
+    /// Number of LEDs that can be coloured one by one (0 = no per-key RGB).
+    fn led_count(&self) -> usize {
+        0
+    }
+    /// The LED under the key at this matrix position, if it has one.
+    fn led_at(&self, _row: u8, _col: u8) -> Option<u8> {
+        None
+    }
+    /// Shows one colour per LED; with a slot, also saves them to that profile.
+    fn apply_per_key(&self, _colours: &[[u8; 3]], _save_slot: Option<u8>) -> Result<(), String> {
+        Err("This device has no per-key lighting.".into())
+    }
     /// Read the lighting settings stored on the device.
     fn read_lighting(&self) -> Result<LightingState, String> {
         Err("This device has no lighting settings.".into())

@@ -29,10 +29,12 @@ use theme::{card, ACCENT, BAD, GOOD, KEYCAP, TEXT_DIM, WARN};
 enum Tab {
     Keys,
     Lighting,
+    PerKey,
     Mouse,
     Macros,
     Settings,
 }
+
 
 /// The kinds of function offered in the key editor.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,6 +93,8 @@ enum Msg {
     Live(usize, bool, Result<(), String>),
     /// The keycodes read for the read-only keymap: per layer, row by row.
     Keymap(usize, Result<Vec<Vec<u16>>, String>),
+    /// Per-key RGB update finished; `true` when also saved to a profile.
+    PerKey(usize, bool, Result<(), String>),
 }
 
 struct DeviceEntry {
@@ -120,6 +124,13 @@ struct DeviceEntry {
     keymap: Option<Result<Vec<Vec<u16>>, String>>,
     keymap_layer: usize,
     keymap_loading: bool,
+    /// Per-key RGB colours (one `[r, g, b]` per LED) and editor state.
+    per_key_colours: Vec<[u8; 3]>,
+    per_key_brush: [u8; 3],
+    per_key_selected: Option<u8>,
+    per_key_send: bool,
+    per_key_save: bool,
+    per_key_busy: bool,
 }
 
 impl DeviceEntry {
@@ -128,6 +139,7 @@ impl DeviceEntry {
         let lighting = saved.lighting.clone().unwrap_or_else(|| driver.default_lighting());
         let mouse = saved.mouse.clone().or_else(|| driver.default_mouse());
         let qmk = driver.capabilities().qmk.then(qmk_ui::QmkState::default);
+        let led_count = driver.led_count();
         DeviceEntry {
             driver,
             connected: None,
@@ -149,6 +161,12 @@ impl DeviceEntry {
             keymap: None,
             keymap_layer: 0,
             keymap_loading: false,
+            per_key_colours: vec![[255, 127, 0]; led_count],
+            per_key_brush: [255u8, 127u8, 0u8],
+            per_key_selected: None,
+            per_key_send: false,
+            per_key_save: false,
+            per_key_busy: false,
         }
     }
 
@@ -483,6 +501,19 @@ impl OpenPeriphApp {
                         Err(e) => self.set_status(e, false),
                     }
                 }
+                Msg::PerKey(i, saved, r) => {
+                    let d = &mut self.devices[i];
+                    d.per_key_busy = false;
+                    match r {
+                        Ok(()) => {
+                            if saved {
+                                self.set_status(format!("Saved per-key lighting to Profile {}.", d.lighting.group), true);
+                            }
+                        }
+                        Err(e) => self.set_status(e, false),
+                    }
+                }
+
             }
         }
 
@@ -1255,6 +1286,23 @@ impl OpenPeriphApp {
                 ctx.request_repaint();
             });
         }
+        for (i, d) in self.devices.iter_mut().enumerate() {
+            if d.per_key_busy || d.connected != Some(true) || !(d.per_key_send || (d.per_key_save && !held)) {
+                continue;
+            }
+            let save = d.per_key_save && !held;
+            d.per_key_send = false;
+            d.per_key_save &= !save;
+            d.per_key_busy = true;
+            let slot = save.then_some(d.lighting.group);
+            let (driver, colours, tx, ctx) = (d.driver.clone(), d.per_key_colours.clone(), self.tx.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let r = driver.apply_per_key(&colours, slot);
+                let _ = tx.send(Msg::PerKey(i, save, r));
+                ctx.request_repaint();
+            });
+        }
+
     }
 }
 
@@ -1263,6 +1311,7 @@ impl OpenPeriphApp {
 
 impl OpenPeriphApp {
     /// Keeps the open page one the selected device has.
+        /// Keeps the open page one the selected device has.
     fn fix_tab(&mut self) {
         let caps = self.devices[self.selected].driver.capabilities();
         if caps.qmk {
@@ -1272,12 +1321,13 @@ impl OpenPeriphApp {
         let ok = match self.tab {
             Tab::Keys => caps.key_remap || self.devices[self.selected].driver.shows_keymap(),
             Tab::Lighting => caps.lighting,
+            Tab::PerKey => self.devices[self.selected].driver.led_count() > 0,
             Tab::Mouse => caps.mouse,
             Tab::Settings => true,
             Tab::Macros => false,
         };
         if !ok {
-            self.tab = if caps.key_remap {
+            self.tab = if caps.key_remap || self.devices[self.selected].driver.shows_keymap() {
                 Tab::Keys
             } else if caps.lighting {
                 Tab::Lighting
