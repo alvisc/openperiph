@@ -11,6 +11,9 @@ const SET_ALL: u8 = 0x02;
 const RESUME: u8 = 0x03;
 const SAVE: u8 = 0x04;
 const LOAD: u8 = 0x07;
+/// [layer, row, col] -> status, keycode (high byte, low byte). Status 0x06: no such position.
+const KEYCODE: u8 = 0x09;
+const MAX_LAYERS: u8 = 16;
 
 const LEVELS: u8 = 10;
 const PROFILES: u8 = 8;
@@ -52,6 +55,18 @@ impl Ck351 {
 
 /// Sends one command and waits for its answer (`cmd | 0x80`, status).
 fn command(h: &hid::Handle, data: &[u8]) -> Result<(), String> {
+    let reply = request(h, data)?;
+    match reply[2] {
+        0x00 => Ok(()),
+        0x01 => Err("The firmware doesn't know this command.".into()),
+        0x03 => Err("The keyboard couldn't save the profile.".into()),
+        0x05 => Err("This profile is still empty. Save a colour to it first.".into()),
+        s => Err(format!("The keyboard reported error {s:#04x}.")),
+    }
+}
+
+/// The answer as read: byte 1 is `cmd | 0x80`, byte 2 the status, data follows.
+fn request(h: &hid::Handle, data: &[u8]) -> Result<[u8; 33], String> {
     // byte 0 is the report id; the 32 payload bytes follow
     let mut out = [0u8; 33];
     out[1..=data.len()].copy_from_slice(data);
@@ -62,13 +77,7 @@ fn command(h: &hid::Handle, data: &[u8]) -> Result<(), String> {
     // saving waits for the EEPROM, so be patient; skip answers meant for someone else
     for _ in 0..4 {
         if h.read(&mut reply, 1000).is_some() && reply[1] == data[0] | 0x80 {
-            return match reply[2] {
-                0x00 => Ok(()),
-                0x01 => Err("The firmware doesn't know this command.".into()),
-                0x03 => Err("The keyboard couldn't save the profile.".into()),
-                0x05 => Err("This profile is still empty. Save a colour to it first.".into()),
-                s => Err(format!("The keyboard reported error {s:#04x}.")),
-            };
+            return Ok(reply);
         }
     }
     Err("The keyboard didn't answer.".into())
@@ -119,6 +128,31 @@ impl Driver for Ck351 {
 
     fn any_colour_note(&self) -> &'static str {
         "The whole keyboard in one colour. It changes as you move the controls and is saved to the chosen profile when you let go of the mouse."
+    }
+
+    fn shows_keymap(&self) -> bool {
+        true
+    }
+
+    fn read_keymap(&self, def: &crate::qmk::definition::Definition) -> Result<Vec<Vec<u16>>, String> {
+        let c = self.find().ok_or("The keyboard isn't connected.")?;
+        let h = hid::open_io(&c.path)?;
+        let mut layers = Vec::new();
+        // layers until the firmware says there's no such one
+        for layer in 0..MAX_LAYERS {
+            let mut codes = vec![0u16; def.rows * def.cols];
+            for k in &def.keys {
+                let reply = request(&h, &[KEYCODE, layer, k.row, k.col])?;
+                match reply[2] {
+                    0x00 => codes[k.row as usize * def.cols + k.col as usize] = u16::from_be_bytes([reply[3], reply[4]]),
+                    0x01 => return Err("The firmware can't report the keymap yet (command 0x09 is missing).".into()),
+                    0x06 if layer > 0 => return Ok(layers),
+                    _ => return Err(format!("The keyboard has no key at {},{}. Is this the right via.json?", k.row, k.col)),
+                }
+            }
+            layers.push(codes);
+        }
+        Ok(layers)
     }
 
     fn live_lighting(&self) -> bool {

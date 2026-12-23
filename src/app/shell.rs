@@ -290,9 +290,13 @@ impl OpenPeriphApp {
         if caps.qmk {
             return self.qmk_tabs_available().into_iter().map(|(t, n)| (t, if t == Tab::Settings { "Device" } else { n })).collect();
         }
+        let driver_shows_keymap = self.devices[self.selected].driver.shows_keymap();
         let mut v = Vec::new();
         if caps.key_remap {
             v.push((Tab::Keys, "Keys"));
+        }
+        if driver_shows_keymap {
+            v.push((Tab::Keys, "Keymap"));
         }
         if caps.lighting {
             v.push((Tab::Lighting, "Lighting"));

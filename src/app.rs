@@ -2,6 +2,7 @@
 //! pick what it does) and a "Lighting" page (effect, colour, speed, brightness). QMK keyboards
 //! get their own pages (keymap, lighting, macros, settings) from `qmk_ui`.
 
+mod keymap_view;
 mod qmk_ui;
 mod shell;
 mod theme;
@@ -88,6 +89,8 @@ enum Msg {
     Applied(usize, Result<(bool, bool, bool), String>),
     /// A live lighting update went out; `true` when it was also saved on the keyboard.
     Live(usize, bool, Result<(), String>),
+    /// The keycodes read for the read-only keymap: per layer, row by row.
+    Keymap(usize, Result<Vec<Vec<u16>>, String>),
 }
 
 struct DeviceEntry {
@@ -113,6 +116,10 @@ struct DeviceEntry {
     live_send: bool,
     live_save: bool,
     live_busy: bool,
+    /// Read-only keymap (see `keymap_view`).
+    keymap: Option<Result<Vec<Vec<u16>>, String>>,
+    keymap_layer: usize,
+    keymap_loading: bool,
 }
 
 impl DeviceEntry {
@@ -139,6 +146,9 @@ impl DeviceEntry {
             live_send: false,
             live_save: false,
             live_busy: false,
+            keymap: None,
+            keymap_layer: 0,
+            keymap_loading: false,
         }
     }
 
@@ -356,6 +366,7 @@ impl OpenPeriphApp {
                     }
                     if !c {
                         d.read_once = false;
+                        d.keymap = None; // read again next time: it may have been reflashed
                     }
                     let name = d.driver.info().name.clone();
                     if was == Some(true) && !c {
@@ -433,6 +444,11 @@ impl OpenPeriphApp {
                     Ok(()) => self.set_status("Access granted. Unplug the device and plug it back in.".into(), true),
                     Err(e) => self.set_status(e, false),
                 },
+                Msg::Keymap(i, r) => {
+                    let d = &mut self.devices[i];
+                    d.keymap_loading = false;
+                    d.keymap = Some(r);
+                }
                 Msg::Live(i, saved, r) => {
                     let d = &mut self.devices[i];
                     d.live_busy = false;
@@ -836,6 +852,10 @@ impl OpenPeriphApp {
     // Keys page
 
     fn keys_page(&mut self, ui: &mut Ui) {
+        if self.devices[self.selected].driver.shows_keymap() {
+            self.keymap_page(ui);
+            return;
+        }
         let fn_cap = self.devices[self.selected].driver.capabilities().fn_layer;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Layer").color(TEXT_DIM));
@@ -1248,7 +1268,7 @@ impl OpenPeriphApp {
             return;
         }
         let ok = match self.tab {
-            Tab::Keys => caps.key_remap,
+            Tab::Keys => caps.key_remap || self.devices[self.selected].driver.shows_keymap(),
             Tab::Lighting => caps.lighting,
             Tab::Mouse => caps.mouse,
             Tab::Settings => true,

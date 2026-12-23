@@ -285,6 +285,14 @@ pub trait Driver: Send + Sync {
     fn apply_live(&self, _lighting: &LightingState, _save: bool) -> Result<(), String> {
         Ok(())
     }
+    /// True for keyboards with a read-only keymap view (their layout comes from a via.json).
+    fn shows_keymap(&self) -> bool {
+        false
+    }
+    /// The keycodes of every layer, row by row (index `row * cols + col`).
+    fn read_keymap(&self, _def: &crate::qmk::definition::Definition) -> Result<Vec<Vec<u16>>, String> {
+        Err("This device can't report its keymap.".into())
+    }
     /// Read the lighting settings stored on the device.
     fn read_lighting(&self) -> Result<LightingState, String> {
         Err("This device has no lighting settings.".into())
