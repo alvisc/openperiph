@@ -460,6 +460,10 @@ fn single_label(code: u16, custom: &[CustomKeycode]) -> String {
         }
     }
     if let Some(k) = lookup(code) {
+        // basic QMK keycodes are USB usages
+        if let Some((main, _)) = u8::try_from(code).ok().and_then(crate::legends::key) {
+            return main.to_string();
+        }
         if let Some(f) = friendly(k.short) {
             return f.to_string();
         }

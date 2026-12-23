@@ -10,6 +10,7 @@ mod device;
 mod drivers;
 mod hid;
 mod keycodes;
+mod legends;
 mod net;
 mod qmk;
 mod selfupdate;

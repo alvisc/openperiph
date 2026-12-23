@@ -487,7 +487,7 @@ impl OpenPeriphApp {
             .map(|k| ArtKey {
                 rect: Rect::from_min_max(Pos2::new(k.rect[0], k.rect[1]), Pos2::new(k.rect[2], k.rect[3])),
                 second: k.second.map(|s| Rect::from_min_max(Pos2::new(s[0], s[1]), Pos2::new(s[2], s[3]))),
-                label: k.label.to_string(),
+                label: crate::legends::cap(k.label, None).0.to_string(),
             })
             .collect();
         (keys, None)
@@ -592,6 +592,25 @@ impl OpenPeriphApp {
 
     fn appearance(&mut self, ui: &mut Ui) {
         ui.label(title("Appearance"));
+        ui.label(dim("The characters shown on the keys. Pick the layout your computer uses."));
+        ui.add_space(6.0);
+        let mut legends = None;
+        ui.horizontal(|ui| {
+            if super::segment(ui, "UK", self.prefs.legends != "de") {
+                legends = Some("uk");
+            }
+            if super::segment(ui, "German (QWERTZ)", self.prefs.legends == "de") {
+                legends = Some("de");
+            }
+        });
+        if let Some(l) = legends {
+            self.prefs.legends = l.to_string();
+            crate::legends::set_german(l == "de");
+            if let Err(e) = store::save_prefs(&self.prefs) {
+                self.set_status(format!("Couldn't save the choice: {e}"), false);
+            }
+        }
+        ui.add_space(10.0);
         ui.label(dim("What's behind the panels. With smoke or a picture, the panels are see-through."));
         ui.add_space(6.0);
         let cur = match self.prefs.background.as_str() {

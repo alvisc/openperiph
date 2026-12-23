@@ -73,6 +73,9 @@ pub struct Prefs {
     /// "plain" (or empty), "smoke" or "picture".
     #[serde(default)]
     pub background: String,
+    /// Legends on the keys: "de" for German QWERTZ, otherwise UK.
+    #[serde(default)]
+    pub legends: String,
     /// QMK keyboards the app must leave alone: "vvvv:pppp" (USB ids) -> name.
     #[serde(default)]
     pub ignored: std::collections::BTreeMap<String, String>,

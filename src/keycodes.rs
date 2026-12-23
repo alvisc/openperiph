@@ -228,6 +228,9 @@ pub const KEY_GROUPS: &[(&str, &[(u8, &str)])] = &[
 ];
 
 pub fn usage_name(usage: u8) -> String {
+    if let Some(n) = crate::legends::name(usage) {
+        return n;
+    }
     for (_, keys) in KEY_GROUPS {
         if let Some((_, n)) = keys.iter().find(|(u, _)| *u == usage) {
             return (*n).to_string();

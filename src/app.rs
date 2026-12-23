@@ -202,6 +202,7 @@ impl OpenPeriphApp {
         // Switched-off keyboards are never searched for, so list them from the saved choice
         // (otherwise there would be nothing to switch back on).
         let prefs = store::prefs();
+        crate::legends::set_german(prefs.legends == "de");
         let defs = qmk::definition::all_definitions();
         for (vid, pid, name) in prefs.ignored_keyboards() {
             if (vid, pid) == drivers::ck351::ID {
@@ -942,16 +943,17 @@ impl OpenPeriphApp {
                 }
             }
             let fs = (10.5 * scale).clamp(8.0, 13.0);
+            let (label, shifted) = crate::legends::cap(k.label, k.shifted);
             if custom {
-                p.text(r.center() - Vec2::new(0.0, fs * 0.55), Align2::CENTER_CENTER, k.label, FontId::proportional(fs * 0.85), TEXT_DIM);
+                p.text(r.center() - Vec2::new(0.0, fs * 0.55), Align2::CENTER_CENTER, label, FontId::proportional(fs * 0.85), TEXT_DIM);
                 p.text(r.center() + Vec2::new(0.0, fs * 0.6), Align2::CENTER_CENTER, action.short(), FontId::proportional(fs * 0.8), ACCENT);
-            } else if let Some(sh) = k.shifted {
+            } else if let Some(sh) = shifted {
                 // Shift character above the key's own one, as printed on the cap
                 let colour = if k.locked { TEXT_DIM } else { Color32::WHITE };
                 p.text(r.center() - Vec2::new(0.0, fs * 0.55), Align2::CENTER_CENTER, sh, FontId::proportional(fs), colour);
-                p.text(r.center() + Vec2::new(0.0, fs * 0.55), Align2::CENTER_CENTER, k.label, FontId::proportional(fs), colour);
+                p.text(r.center() + Vec2::new(0.0, fs * 0.55), Align2::CENTER_CENTER, label, FontId::proportional(fs), colour);
             } else {
-                p.text(r.center(), Align2::CENTER_CENTER, k.label, FontId::proportional(fs), if k.locked { TEXT_DIM } else { Color32::WHITE });
+                p.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(fs), if k.locked { TEXT_DIM } else { Color32::WHITE });
             }
             if resp.clicked() {
                 clicked = Some(k.id);
@@ -975,9 +977,9 @@ impl OpenPeriphApp {
             .keys
             .iter()
             .find(|k| k.id == key_id)
-            .map(|k| match k.shifted {
-                Some(sh) => format!("{} {sh}", k.label),
-                None => k.label.to_string(),
+            .map(|k| match crate::legends::cap(k.label, k.shifted) {
+                (label, Some(sh)) => format!("{label} {sh}"),
+                (label, None) => label.to_string(),
             })
             .unwrap_or_else(|| "?".into());
         let default_text = d.driver.default_description(key_id, fn_layer);
@@ -1629,7 +1631,8 @@ fn key_picker(ui: &mut Ui, usage: &mut u8) {
         for (group, keys) in KEY_GROUPS {
             ui.label(RichText::new(*group).size(11.0).color(TEXT_DIM));
             for (u, name) in *keys {
-                ui.selectable_value(usage, *u, *name);
+                let name = crate::legends::name(*u).unwrap_or_else(|| (*name).to_string());
+                ui.selectable_value(usage, *u, name);
             }
             ui.separator();
         }
