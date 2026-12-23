@@ -502,12 +502,15 @@ impl OpenPeriphApp {
                     }
                 }
                 Msg::PerKey(i, saved, r) => {
-                    let d = &mut self.devices[i];
-                    d.per_key_busy = false;
+                    let group = {
+                        let d = &mut self.devices[i];
+                        d.per_key_busy = false;
+                        d.lighting.group
+                    };
                     match r {
                         Ok(()) => {
                             if saved {
-                                self.set_status(format!("Saved per-key lighting to Profile {}.", d.lighting.group), true);
+                                self.set_status(format!("Saved per-key lighting to Profile {group}."), true);
                             }
                         }
                         Err(e) => self.set_status(e, false),

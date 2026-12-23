@@ -178,7 +178,7 @@ impl OpenPeriphApp {
                     Rect::from_min_size(area.min + Vec2::new(k.x + x, k.y + y) * unit, Vec2::new(w, h) * unit).shrink(1.5)
                 });
 
-                let id_key = ui.id().with(("perkey", n));
+                let id_key = ui.scope_id().with(("perkey", n));
                 let mut resp = ui.interact(r, id_key, Sense::click());
                 if let Some(l) = lower {
                     resp = resp.union(ui.interact(l, id_key.with("lower"), Sense::click()));
@@ -329,7 +329,7 @@ fn draw(ui: &mut Ui, def: &Definition, codes: &[u16]) {
                 p.text(r.center(), Align2::CENTER_CENTER, main, FontId::proportional(size), Color32::WHITE);
             }
         }
-        ui.interact(r, ui.id().with(("keymap", n)), Sense::hover()).on_hover_text(format!("{}  ·  matrix {},{}", keycodes::name(code), k.row, k.col));
+        ui.interact(r, ui.scope_id().with(("keymap", n)), Sense::hover()).on_hover_text(format!("{}  ·  matrix {},{}", keycodes::name(code), k.row, k.col));
     }
     ui.add_space(6.0);
     ui.label(theme::small("Read only. Change the keymap in the firmware."));
