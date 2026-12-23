@@ -185,6 +185,9 @@ impl OpenPeriphApp {
         let prefs = store::prefs();
         let defs = qmk::definition::all_definitions();
         for (vid, pid, name) in prefs.ignored_keyboards() {
+            if (vid, pid) == drivers::ck351::ID {
+                continue; // has its own driver; it doesn't speak VIA
+            }
             if !devices.iter().any(|d| d.driver.as_qmk().is_some() && (d.driver.info().vendor_id, d.driver.info().product_id) == (vid, pid)) {
                 let def = defs.iter().find(|d| (d.vendor_id, d.product_id) == (vid, pid)).cloned();
                 let maker = qmk::firmware::firmware_name(vid, pid).to_string();
@@ -333,7 +336,7 @@ impl OpenPeriphApp {
                         let tx = self.tx.clone();
                         let ctx = ctx.clone();
                         std::thread::spawn(move || {
-                            if caps.lighting {
+                            if caps.lighting && driver.can_read_lighting() {
                                 let _ = tx.send(Msg::Lighting(i, driver.read_lighting()));
                             }
                             if caps.mouse {
@@ -1065,8 +1068,10 @@ impl OpenPeriphApp {
             let info = effects[idx];
             ui.label(theme::title(format!("{} settings", info.name)));
             ui.add_space(8.0);
-            preview(ui, &d.lighting, &info, driver.as_ref());
-            ui.add_space(12.0);
+            if !driver.layout().keys.is_empty() {
+                preview(ui, &d.lighting, &info, driver.as_ref());
+                ui.add_space(12.0);
+            }
             if info.off {
                 ui.label(RichText::new("The lights will be switched off.").color(TEXT_DIM));
             }
@@ -1088,9 +1093,21 @@ impl OpenPeriphApp {
                     ui.label(labels.get(a.brightness as usize - 1).cloned().unwrap_or_default());
                 });
                 ui.add_space(6.0);
-                ui.label(theme::small(
-                    "The whole keyboard in one colour. It's kept in colour group M5 on the keyboard (Fn+5 switches back to it); groups M1–M4 aren't changed.",
-                ));
+                ui.label(theme::small(driver.any_colour_note()));
+                if driver.save_slots() > 0 {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Also save to profile").color(TEXT_DIM));
+                    ui.horizontal_wrapped(|ui| {
+                        // group 0: don't save; 1..: profile 0..
+                        for g in 0..=driver.save_slots() {
+                            let text = if g == 0 { "No".to_string() } else { (g - 1).to_string() };
+                            if segment(ui, &text, d.lighting.group == g) && d.lighting.group != g {
+                                d.lighting.group = g;
+                                changed = true;
+                            }
+                        }
+                    });
+                }
             }
             if info.groups > 0 {
                 ui.label(RichText::new("Uses the colour groups stored on the keyboard.").color(TEXT_DIM));

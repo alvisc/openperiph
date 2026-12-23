@@ -30,7 +30,7 @@ use via::{Transport, Via};
 /// Every QMK raw HID interface on the system (one per keyboard), leaving out the keyboards
 /// with the USB ids in `skip`.
 pub fn scan(skip: &[(u16, u16)]) -> Vec<hid::Collection> {
-    let mut out: Vec<hid::Collection> = hid::enumerate(&|v, p| !skip.contains(&(v, p))).into_iter().filter(|c| c.usage_page == via::USAGE_PAGE && c.usage == via::USAGE).collect();
+    let mut out: Vec<hid::Collection> = hid::enumerate(&|v, p| !skip.contains(&(v, p)) && (v, p) != crate::drivers::ck351::ID).into_iter().filter(|c| c.usage_page == via::USAGE_PAGE && c.usage == via::USAGE).collect();
     out.dedup_by(|a, b| a.path == b.path);
     out
 }

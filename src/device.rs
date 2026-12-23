@@ -261,6 +261,18 @@ pub trait Driver: Send + Sync {
     fn default_description(&self, _key_id: u8, _fn_layer: bool) -> String {
         String::new()
     }
+    /// False for hardware that can't report its lighting back (the app keeps its own copy).
+    fn can_read_lighting(&self) -> bool {
+        true
+    }
+    /// Profile slots an "Any colour" effect can be saved to (0 = none).
+    fn save_slots(&self) -> u8 {
+        0
+    }
+    /// Explanation shown under the "Any colour" settings.
+    fn any_colour_note(&self) -> &'static str {
+        "The whole keyboard in one colour. It's kept in colour group M5 on the keyboard (Fn+5 switches back to it); groups M1–M4 aren't changed."
+    }
     /// Read the lighting settings stored on the device.
     fn read_lighting(&self) -> Result<LightingState, String> {
         Err("This device has no lighting settings.".into())
