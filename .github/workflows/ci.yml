@@ -190,7 +190,6 @@ jobs:
           path: dist/*
 
   release:
-    if: false
     needs: [version, build, arch]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
